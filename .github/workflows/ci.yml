@@ -1,0 +1,148 @@
+name: CI & Publish (arcops-mcp)
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  test-and-cve:
+    name: Unit Tests & CVE Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+
+      - name: Vet & Unit Tests (race)
+        run: |
+          go vet ./...
+          go test -race -count=1 ./...
+
+      - name: Security CVE Scan (govulncheck)
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck ./...
+
+  e2e-and-load:
+    name: Container E2E & k6 Load Test
+    needs: test-and-cve
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build local Docker image
+        run: docker build -t arcops-mcp:test .
+
+      - name: Start mock gateway & docs + arcops-mcp container
+        run: |
+          python3 - << 'PY' &
+          import http.server, socketserver, json
+          class H(http.server.BaseHTTPRequestHandler):
+              def log_message(self, *a): pass
+              def do_GET(self):
+                  self.send_response(200)
+                  self.end_headers()
+                  if self.path == "/health":
+                      self.wfile.write(b'{"status":"ok"}')
+                  else:
+                      self.wfile.write(b'# ArcOps Docs OK')
+              def do_POST(self):
+                  self.send_response(200)
+                  self.end_headers()
+                  self.wfile.write(b'{"ok":true}')
+          socketserver.TCPServer(("0.0.0.0", 18000), H).serve_forever()
+          PY
+          sleep 1
+          docker run -d --name arcops-mcp-test --network host \
+            -e PORT=8084 \
+            -e API_BASE_URL=http://127.0.0.1:18000 \
+            -e DOCS_BASE_URL=http://127.0.0.1:18000 \
+            -e MCP_RATE_LIMIT_RPS=500 \
+            -e MCP_RATE_LIMIT_BURST=1000 \
+            arcops-mcp:test
+          sleep 2
+
+      - name: E2E Smoke Check (/healthz + tools/list + arcops_health)
+        run: |
+          curl -fsS http://127.0.0.1:8084/healthz
+          curl -fsS -X POST http://127.0.0.1:8084/mcp \
+            -H "Content-Type: application/json" \
+            -H "Accept: application/json, text/event-stream" \
+            -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' | grep -q "arcops_db_query"
+          curl -fsS -X POST http://127.0.0.1:8084/mcp \
+            -H "Content-Type: application/json" \
+            -H "Accept: application/json, text/event-stream" \
+            -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"arcops_health","arguments":{}}}' | grep -q "ok"
+
+      - name: Install k6 & Run Load Test
+        run: |
+          docker run --rm --network host -v "$PWD/test:/test:ro" grafana/k6:latest run /test/load.js
+
+      - name: Cleanup
+        if: always()
+        run: docker rm -f arcops-mcp-test || true
+
+  publish:
+    name: Build & Push Multi-Arch Image (GHCR + Docker Hub)
+    needs: e2e-and-load
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    env:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Login to Docker Hub (optional)
+        if: ${{ env.DOCKERHUB_USERNAME != '' && env.DOCKERHUB_TOKEN != '' }}
+        uses: docker/login-action@v3
+        with:
+          username: ${{ env.DOCKERHUB_USERNAME }}
+          password: ${{ env.DOCKERHUB_TOKEN }}
+
+      - name: Compute tags
+        id: meta
+        run: |
+          SHA_TAG="${GITHUB_SHA::7}"
+          TAGS="ghcr.io/arcopscloud/mcp:latest,ghcr.io/arcopscloud/mcp:${SHA_TAG}"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VER="${GITHUB_REF#refs/tags/}"
+            TAGS="${TAGS},ghcr.io/arcopscloud/mcp:${VER}"
+          fi
+          if [[ -n "${DOCKERHUB_USERNAME}" && -n "${DOCKERHUB_TOKEN}" ]]; then
+            DH="${DOCKERHUB_USERNAME}/mcp"
+            TAGS="${TAGS},${DH}:latest,${DH}:${SHA_TAG}"
+            if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+              TAGS="${TAGS},${DH}:${VER}"
+            fi
+          fi
+          echo "tags=${TAGS}" >> "$GITHUB_OUTPUT"
+
+      - name: Build & Push (linux/amd64, linux/arm64)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
