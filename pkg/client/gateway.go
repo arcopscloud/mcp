@@ -10,6 +10,7 @@ import (
 	"mime/multipart"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -27,8 +28,14 @@ var ErrMissingAPIKey = errors.New("missing ArcOps API key: set X-API-Key (sbx_..
 
 // Gateway is a thin, stateless HTTP client forwarding requests to gateway:8000.
 type Gateway struct {
-	baseURL string
-	http    *http.Client
+	baseURL       string
+	publicBaseURL string
+	http          *http.Client
+}
+
+// PublicBaseURL returns the externally reachable ArcOps API gateway origin.
+func (g *Gateway) PublicBaseURL() string {
+	return g.publicBaseURL
 }
 
 // NewGateway creates a pooled HTTP client targeting baseURL (e.g. http://gateway:8000).
@@ -36,6 +43,16 @@ func NewGateway(baseURL string) *Gateway {
 	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	if baseURL == "" {
 		baseURL = "http://gateway:8000"
+	}
+	pub := strings.TrimRight(strings.TrimSpace(os.Getenv("PUBLIC_API_BASE_URL")), "/")
+	if pub == "" {
+		if strings.HasPrefix(baseURL, "https://") ||
+			strings.HasPrefix(baseURL, "http://localhost") ||
+			strings.HasPrefix(baseURL, "http://127.0.0.1") {
+			pub = baseURL
+		} else {
+			pub = "https://api.arcopscloud.in"
+		}
 	}
 	transport := &http.Transport{
 		DialContext: (&net.Dialer{
@@ -47,7 +64,8 @@ func NewGateway(baseURL string) *Gateway {
 		IdleConnTimeout:     90 * time.Second,
 	}
 	return &Gateway{
-		baseURL: baseURL,
+		baseURL:       baseURL,
+		publicBaseURL: pub,
 		http: &http.Client{
 			Transport: transport,
 			Timeout:   30 * time.Second,

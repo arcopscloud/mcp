@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -10,6 +11,35 @@ import (
 	"github.com/arcopscloud/arcops-mcp/pkg/client"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+func absolutizeStorageURLs(raw, publicBaseURL string) string {
+	var parsed map[string]any
+	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
+		return raw
+	}
+	changed := false
+	base := strings.TrimRight(publicBaseURL, "/")
+	for _, field := range []string{"upload_url", "url"} {
+		v, ok := parsed[field].(string)
+		if !ok || !strings.HasPrefix(v, "/") {
+			continue
+		}
+		if strings.HasPrefix(v, "/api/storage/") {
+			parsed[field] = base + v
+		} else {
+			parsed[field] = base + "/api/storage" + v
+		}
+		changed = true
+	}
+	if !changed {
+		return raw
+	}
+	out, err := json.Marshal(parsed)
+	if err != nil {
+		return raw
+	}
+	return string(out)
+}
 
 type storageListInput struct {
 	Prefix string `json:"prefix,omitempty" jsonschema:"Optional object key prefix filter"`
@@ -62,7 +92,7 @@ func registerStorageTools(s *mcp.Server, gw *client.Gateway) {
 		if err != nil {
 			return nil, nil, err
 		}
-		return textResult(out), nil, nil
+		return textResult(absolutizeStorageURLs(out, gw.PublicBaseURL())), nil, nil
 	})
 
 	// 9. arcops_storage_delete
