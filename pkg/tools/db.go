@@ -31,7 +31,14 @@ func registerDBTools(s *mcp.Server, gw *client.Gateway) {
 	// 3. arcops_db_query
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "arcops_db_query",
-		Description: "Run a SQL SELECT query against the authenticated tenant Postgres database via DBMux.",
+		Description: "Run a read-only SQL SELECT query against the authenticated tenant Postgres database via DBMux (isolated sandbox DB when using an sbx_ key).",
+		Annotations: &mcp.ToolAnnotations{
+			Title:           "Query Postgres",
+			ReadOnlyHint:    true,
+			DestructiveHint: boolPtr(false),
+			IdempotentHint:  true,
+			OpenWorldHint:   boolPtr(false),
+		},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in dbSQLInput) (*mcp.CallToolResult, any, error) {
 		if strings.TrimSpace(in.Query) == "" {
 			return nil, nil, fmt.Errorf("query is required")
@@ -53,7 +60,14 @@ func registerDBTools(s *mcp.Server, gw *client.Gateway) {
 	// 4. arcops_db_exec
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "arcops_db_exec",
-		Description: "Execute a SQL DDL/DML statement (CREATE TABLE, INSERT, UPDATE, DELETE) on the tenant Postgres database via DBMux.",
+		Description: "Execute a SQL DDL/DML statement (CREATE TABLE, INSERT, UPDATE, DELETE) on the tenant Postgres database via DBMux. With an sbx_ key, this runs inside an isolated sandbox database and cannot affect production.",
+		Annotations: &mcp.ToolAnnotations{
+			Title:           "Execute SQL",
+			ReadOnlyHint:    false,
+			DestructiveHint: boolPtr(false),
+			IdempotentHint:  false,
+			OpenWorldHint:   boolPtr(false),
+		},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in dbSQLInput) (*mcp.CallToolResult, any, error) {
 		if strings.TrimSpace(in.Query) == "" {
 			return nil, nil, fmt.Errorf("query is required")
@@ -76,6 +90,13 @@ func registerDBTools(s *mcp.Server, gw *client.Gateway) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "arcops_kv_get",
 		Description: "Get a value by key from the tenant Valkey/KV store via DBMux.",
+		Annotations: &mcp.ToolAnnotations{
+			Title:           "Get KV Value",
+			ReadOnlyHint:    true,
+			DestructiveHint: boolPtr(false),
+			IdempotentHint:  true,
+			OpenWorldHint:   boolPtr(false),
+		},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in kvGetInput) (*mcp.CallToolResult, any, error) {
 		if strings.TrimSpace(in.Key) == "" {
 			return nil, nil, fmt.Errorf("key is required")
@@ -94,7 +115,14 @@ func registerDBTools(s *mcp.Server, gw *client.Gateway) {
 	// 6. arcops_kv_set
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "arcops_kv_set",
-		Description: "Set a key/value pair (with optional TTL in seconds) in the tenant Valkey/KV store via DBMux.",
+		Description: "Set a key/value pair (with optional TTL in seconds) in the tenant Valkey/KV store via DBMux (isolated with an sbx_ key).",
+		Annotations: &mcp.ToolAnnotations{
+			Title:           "Set KV Value",
+			ReadOnlyHint:    false,
+			DestructiveHint: boolPtr(false),
+			IdempotentHint:  true,
+			OpenWorldHint:   boolPtr(false),
+		},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in kvSetInput) (*mcp.CallToolResult, any, error) {
 		if strings.TrimSpace(in.Key) == "" {
 			return nil, nil, fmt.Errorf("key is required")

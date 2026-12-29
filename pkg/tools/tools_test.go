@@ -47,7 +47,7 @@ func setupTestMCP(t *testing.T, gwHandler, docsHandler http.HandlerFunc) (*mcp.C
 	return cs, cleanup
 }
 
-func TestListAll11Tools(t *testing.T) {
+func TestListAll12Tools(t *testing.T) {
 	cs, cleanup := setupTestMCP(t,
 		func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(`{"ok":true}`)) },
 		func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("# doc")) },
@@ -58,8 +58,8 @@ func TestListAll11Tools(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTools: %v", err)
 	}
-	if len(res.Tools) != 11 {
-		t.Fatalf("expected 11 tools, got %d", len(res.Tools))
+	if len(res.Tools) != 12 {
+		t.Fatalf("expected 12 tools, got %d", len(res.Tools))
 	}
 }
 

@@ -24,12 +24,21 @@ func textResult(text string) *mcp.CallToolResult {
 	}
 }
 
-// RegisterAll registers all 11 lean ArcOps MCP tools onto s.
+func boolPtr(b bool) *bool { return &b }
+
+// RegisterAll registers all 12 lean Arcops MCP tools onto s.
 func RegisterAll(s *mcp.Server, gw *client.Gateway, docFetcher *docs.Fetcher) {
 	// 1. arcops_health
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "arcops_health",
-		Description: "Check ArcOps gateway health and connectivity (no API key required).",
+		Description: "Check Arcops gateway health and connectivity (no API key required).",
+		Annotations: &mcp.ToolAnnotations{
+			Title:           "Gateway Health",
+			ReadOnlyHint:    true,
+			DestructiveHint: boolPtr(false),
+			IdempotentHint:  true,
+			OpenWorldHint:   boolPtr(false),
+		},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ emptyInput) (*mcp.CallToolResult, any, error) {
 		out, err := gw.DoJSON(ctx, "GET", "/health", nil, false, nil)
 		if err != nil {
@@ -41,7 +50,14 @@ func RegisterAll(s *mcp.Server, gw *client.Gateway, docFetcher *docs.Fetcher) {
 	// 2. arcops_get_docs
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "arcops_get_docs",
-		Description: fmt.Sprintf("Fetch live ArcOps documentation markdown and its exact URL. Valid topics: %s.", strings.Join(docs.ValidTopics(), ", ")),
+		Description: fmt.Sprintf("Fetch live Arcops documentation markdown and its exact URL. Valid topics: %s.", strings.Join(docs.ValidTopics(), ", ")),
+		Annotations: &mcp.ToolAnnotations{
+			Title:           "Get Live Docs",
+			ReadOnlyHint:    true,
+			DestructiveHint: boolPtr(false),
+			IdempotentHint:  true,
+			OpenWorldHint:   boolPtr(true),
+		},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in docsInput) (*mcp.CallToolResult, any, error) {
 		body, url, err := docFetcher.Get(ctx, in.Topic)
 		if err != nil {
